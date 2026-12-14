@@ -1,34 +1,30 @@
 name: Main Pipeline (with reusable)
 
 on:
-  push:
-    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
-  # Call reusable workflow for Python 3.9
-  run-tests-39:
-    uses: ./.github/workflows/reusable-test.yml
-    with:
-      python-version: '3.9'
-      run-coverage: false
-
-  # Call reusable workflow for Python 3.10
   run-tests-310:
     uses: ./.github/workflows/reusable-test.yml
     with:
       python-version: '3.10'
       run-coverage: true
 
-  # Use outputs from both reusable workflows
+  run-tests-312:
+    uses: ./.github/workflows/reusable-test.yml
+    with:
+      python-version: '3.12'
+      run-coverage: true
+
   after-tests:
     needs:
-      - run-tests-39
       - run-tests-310
+      - run-tests-312
     runs-on: ubuntu-latest
 
     steps:
       - name: Display test results
         run: |
-          echo "Python 3.9 result: ${{ needs.run-tests-39.outputs.test-result }}"
           echo "Python 3.10 result: ${{ needs.run-tests-310.outputs.test-result }}"
+          echo "Python 3.12 result: ${{ needs.run-tests-312.outputs.test-result }}"
           echo "All tests passed!"
