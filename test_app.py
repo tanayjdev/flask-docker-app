@@ -1,80 +1,91 @@
 import json
-
-# app.py se Flask app import karo
-import sys
 import os
+import sys
+from unittest.mock import MagicMock, patch
+
 sys.path.insert(0, os.path.dirname(__file__))
 
-
-# DB connection mock karenge
-# Real DB nahi chahiye CI mein
-def create_test_app():
-    from flask import Flask
-    app = Flask(__name__)
-    app.config['TESTING'] = True
-    return app
+import app as flask_module  # noqa: E402
 
 
 class TestFlaskApp:
 
-    def test_health_endpoint_mock(self):
-        """Health endpoint test with mocked DB"""
-        # Real DB ke bina test karte hain
-        app = create_test_app()
+    def test_health_endpoint_healthy(self):
+        """Health endpoint returns 200 when DB connection succeeds"""
+        mock_conn = MagicMock()
+        with patch.object(flask_module, "get_connection", return_value=mock_conn):
+            with flask_module.app.test_client() as client:
+                response = client.get("/health")
+                assert response.status_code == 200
+                assert response.content_type == "application/json"
+                data = json.loads(response.data)
+                assert data["status"] == "healthy"
+                assert data["database"] == "connected"
+                mock_conn.close.assert_called_once()
 
-        @app.route('/health')
-        def health():
-            return {'status': 'healthy', 'database': 'mocked'}, 200
+    def test_health_endpoint_unhealthy(self):
+        """Health endpoint returns 500 when DB connection fails"""
+        with patch.object(
+            flask_module,
+            "get_connection",
+            side_effect=Exception("DB connection refused"),
+        ):
+            with flask_module.app.test_client() as client:
+                response = client.get("/health")
+                assert response.status_code == 500
+                data = json.loads(response.data)
+                assert data["status"] == "unhealthy"
+                assert "DB connection refused" in data["error"]
 
-        with app.test_client() as client:
-            response = client.get('/health')
-            assert response.status_code == 200
-            data = json.loads(response.data)
-            assert data['status'] == 'healthy'
+    def test_home_route_first_visit(self):
+        """Home route initializes visit count to 1 on first visit"""
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_cur.fetchone.return_value = None
+        mock_conn.cursor.return_value = mock_cur
 
-    def test_health_returns_json(self):
-        """Health endpoint JSON format check"""
-        app = create_test_app()
+        with patch.object(flask_module, "get_connection", return_value=mock_conn):
+            with flask_module.app.test_client() as client:
+                response = client.get("/")
+                assert response.status_code == 200
+                assert b"Page visited 1 times!" in response.data
+                mock_conn.commit.assert_called_once()
 
-        @app.route('/health')
-        def health():
-            return {'status': 'healthy'}, 200
+    def test_home_route_subsequent_visit(self):
+        """Home route increments existing visit count"""
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_cur.fetchone.return_value = (4,)
+        mock_conn.cursor.return_value = mock_cur
 
-        with app.test_client() as client:
-            response = client.get('/health')
-            assert response.content_type == 'application/json'
-
-    def test_environment_variables(self):
-        """Environment variables set hain check karo"""
-        import os
-        # Default values test karo
-        db_host = os.environ.get('DB_HOST', 'db')
-        assert db_host is not None
-        assert len(db_host) > 0
-
-    def test_app_configuration(self):
-        """Basic app config test"""
-        assert True  # Placeholder
+        with patch.object(flask_module, "get_connection", return_value=mock_conn):
+            with flask_module.app.test_client() as client:
+                response = client.get("/")
+                assert response.status_code == 200
+                assert b"Page visited 5 times!" in response.data
+                mock_conn.commit.assert_called_once()
 
 
-class TestDockerfile:
+class TestContainerSetup:
 
     def test_requirements_file_exists(self):
-        """requirements.txt exist karta hai"""
-        assert os.path.exists('requirements.txt')
+        """requirements.txt exists"""
+        assert os.path.exists("requirements.txt")
 
     def test_dockerfile_exists(self):
-        """Dockerfile exist karta hai"""
-        assert os.path.exists('Dockerfile')
+        """Dockerfile exists"""
+        assert os.path.exists("Dockerfile")
 
-    def test_requirements_has_flask(self):
-        """requirements.txt mein flask hai"""
-        with open('requirements.txt') as f:
+    def test_requirements_has_core_packages(self):
+        """requirements.txt includes flask, psycopg2, and gunicorn"""
+        with open("requirements.txt") as f:
             content = f.read().lower()
-        assert 'flask' in content
+        assert "flask" in content
+        assert "psycopg2" in content
+        assert "gunicorn" in content
 
-    def test_requirements_has_psycopg2(self):
-        """requirements.txt mein psycopg2 hai"""
-        with open('requirements.txt') as f:
+    def test_dockerfile_uses_gunicorn(self):
+        """Dockerfile runs app via Gunicorn WSGI server"""
+        with open("Dockerfile") as f:
             content = f.read().lower()
-        assert 'psycopg2' in content
+        assert "gunicorn" in content
