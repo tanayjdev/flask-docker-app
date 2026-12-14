@@ -1,7 +1,7 @@
 name: Environment Variables
 
 on:
-  push:
+  workflow_dispatch:
 
 env:
   APP_NAME: flask-devops-app
