@@ -1,9 +1,7 @@
 name: Job Patterns
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 jobs:
   # Yeh 3 jobs parallel chalenge
