@@ -1,7 +1,7 @@
 name: Continue On Error Demo
 
 on:
-  push:
+  workflow_dispatch:
 
 jobs:
   resilient-job:
